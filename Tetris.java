@@ -1,16 +1,26 @@
+//changes:
+//changed lose condition to be more faithful, maybe? more efficient??
+//changed queue system to be faithful
+
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.ArrayList;
 
 public class Tetris extends JFrame implements KeyListener{
     static GraphicsDevice device = GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()[0];
     private final static Dimension SCREEN_SIZE = Toolkit.getDefaultToolkit().getScreenSize();
     private final static int SCREEN_W = (int)SCREEN_SIZE.getWidth();
     private final static int SCREEN_H = (int)SCREEN_SIZE.getHeight();
-    private final static int FRAME_W = 1012;
-    private final static int FRAME_H = 562;
+    private final static int STARTING_FRAME_W = 1012;
+    private final static int STARTING_FRAME_H = 562;
+    private static int frameW = STARTING_FRAME_W;
+    private static int frameH = STARTING_FRAME_H;
     private final static String OS = System.getProperty("os.name");
     private static  Color[][] grid = new Color[20][10]; //placed blocks
     private static  Color[][] activeGrid = new Color[23][10]; //unplaced blocks
@@ -20,10 +30,14 @@ public class Tetris extends JFrame implements KeyListener{
     private static long cycle;
     private final static int frameRate = 60;
     private static int framesElapsed = 0;
-    private static final String[] queue = {"line", "miniT", "leftL", "rightL", "leftZ", "rightZ", "cube"};
+
+    private static String[] blockList = {"line", "miniT", "leftL", "rightL", "leftZ", "rightZ", "cube"};
+    private static ArrayList<String> queue = new ArrayList<String>();
+
     private static int[][] blockLocation;
     private static Color blockColor;
     private static String blockType;
+
     private static boolean stall = false;
     private static int stallFrame = 0;
 
@@ -41,12 +55,66 @@ public class Tetris extends JFrame implements KeyListener{
 
     private final static JPanel gameOverPanel = new JPanel();
 
-    private static final JPanel gamePanel = new JPanel() {
+    private static int[][] nextBlock = {
+                    {4, 4}, //block center
+                    {3, 4},
+                    {4, 3},
+                    {4, 5}
+                };
+    private final static JPanel queuePanel = new JPanel() {
+    @Override
+    //maybe use 1 panel per piece, the panel is essentially only the piece in width (different widths for each piece) but consistent hieght
+    //so the center allignment of the panels can be equal
+    //make them subpanels of queuePanel
+    //may be better
+    //could maybe be a method, or a class
+    //do this after queue is actually made
+    protected void paintComponent(Graphics g) {
+        super.paintComponent(g);
+        int gridCols = 6; // Number of columns in the queue grid
+        int gridRows = 18; // Number of rows in the queue grid
+
+        int gridNum = 50;
+        int interval = frameW / gridNum;
+
+        int blockAreaCols = gridCols;
+        int blockAreaRows = gridRows;
+        int totalBlockWidth = interval * blockAreaCols;
+        int totalBlockHeight = interval * blockAreaRows;
+
+        int startX = (getWidth() - totalBlockWidth) / 2;
+        int startY = (getHeight() - totalBlockHeight) / 2;
+
+        //next in queue
+        for (int[] i : nextBlock){
+            g.setColor(Color.BLUE);
+            int x = startX + interval * (i[1]-2);
+            int y = startY + interval * (i[0]);
+            g.fillRect(x, y, interval, interval);
+        }
+
+
+
+
+        // Grid lines
+        g.setColor(Color.BLACK.darker());
+        for (int i = 0; i <= gridCols; i++) {
+            int x = startX + interval * i;
+            g.drawLine(x, startY, x, startY + interval * (gridRows));
+        }
+        for (int i = 0; i <= gridRows; i++) {
+            int y = startY + interval * (i);
+            g.drawLine(startX, y, startX + interval * (gridCols), y);
+        }
+    }
+    };
+
+    private final static JPanel gamePanel = new JPanel() {
     @Override 
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
         int gridNum = 50;
-        int interval = getWidth() / gridNum;
+        int interval = frameW / gridNum;
 
         // Dimensions of the game area in grid cells
         int gridCols = 10; // Number of columns in the playable grid
@@ -59,7 +127,7 @@ public class Tetris extends JFrame implements KeyListener{
         // Calculate the top-left coordinate to center the game board
         int totalBlockWidth = interval * blockAreaCols;
         int totalBlockHeight = interval * blockAreaRows;
-        int startX = (getWidth() - totalBlockWidth) / 2;
+        int startX = (frameW - totalBlockWidth) / 2;
         int startY = (getHeight() - totalBlockHeight) / 2;
 
         // Background panel
@@ -94,7 +162,7 @@ public class Tetris extends JFrame implements KeyListener{
                 for (int col = 0; col < activeGrid[row].length; col++) {
                     Color a = activeGrid[row][col];
                     if (a != null) {
-                        if (blockType.equals("line")){a = a.brighter();}
+                        if (blockType.equals("line") || blockType.equals("leftL")){a = a.brighter();}
                         if (stall){
                             for (int[] i : blockLocation) {
                                 if (i[0] == row && i[1] == col){
@@ -142,7 +210,7 @@ public class Tetris extends JFrame implements KeyListener{
         isPaused = true;
         cycle = System.currentTimeMillis();
 
-        setSize(FRAME_W, FRAME_H);
+        setSize(STARTING_FRAME_W, STARTING_FRAME_H);
         setBackground(Color.BLACK);
         addWindowListener(new WindowAdapter() {
             @Override
@@ -159,7 +227,7 @@ public class Tetris extends JFrame implements KeyListener{
         setLayout(new BorderLayout());
             
         //setting up the window
-        setLocation((SCREEN_W - FRAME_W)/2, (SCREEN_H - FRAME_H)/2);
+        setLocation((SCREEN_W - STARTING_FRAME_W)/2, (SCREEN_H - STARTING_FRAME_H)/2);
         
         //Adding game components
         cardLayout = new CardLayout();
@@ -172,9 +240,14 @@ public class Tetris extends JFrame implements KeyListener{
         // Add panels to card layout container
         mainPanel.add(gamePanel, "GAME");
         mainPanel.add(gameOverPanel, "GAME_OVER");
+        queuePanel.setBackground(Color.yellow);
+        queuePanel.setPreferredSize(new Dimension(frameW/3, 0));
+        queuePanel.setVisible(true);
+
 
         // Add main panel to JFrame
         add(mainPanel, BorderLayout.CENTER);
+        add(queuePanel, BorderLayout.EAST);
 
         scoreLabel = new JLabel("Score: 0");
         scoreLabel.setForeground(Color.WHITE); // For visibility on dark background
@@ -198,8 +271,8 @@ public class Tetris extends JFrame implements KeyListener{
                 @Override
                 public void actionPerformed(ActionEvent e) {
                     device.setFullScreenWindow(null);
-                    a.setSize(FRAME_W, FRAME_H);
-                    a.setLocation((SCREEN_W - FRAME_W)/2, (SCREEN_H - FRAME_H)/2);
+                    a.setSize(STARTING_FRAME_W, STARTING_FRAME_H);
+                    a.setLocation((SCREEN_W - STARTING_FRAME_W)/2, (SCREEN_H - STARTING_FRAME_H)/2);
                 }
             });
 
@@ -219,8 +292,8 @@ public class Tetris extends JFrame implements KeyListener{
                             a.setSize(SCREEN_W, SCREEN_H);
                             a.setLocation(0,0);
                         }else{
-                            a.setSize(FRAME_W, FRAME_H);
-                            a.setLocation((SCREEN_W - FRAME_W)/2, (SCREEN_H - FRAME_H)/2);
+                            a.setSize(STARTING_FRAME_W, STARTING_FRAME_H);
+                            a.setLocation((SCREEN_W - STARTING_FRAME_W)/2, (SCREEN_H - STARTING_FRAME_H)/2);
                         }
                     }
                 }
@@ -282,7 +355,9 @@ public class Tetris extends JFrame implements KeyListener{
         gameOverText.setOpaque(true);
 
         gameOverPanel.setLayout(new BorderLayout());
+        gameOverPanel.removeAll();
         gameOverPanel.add(gameOverText, BorderLayout.CENTER);
+        queuePanel.setVisible(false);
 
         // Switch to game over screen
         SwingUtilities.invokeLater(() -> {
@@ -319,30 +394,15 @@ public class Tetris extends JFrame implements KeyListener{
         for (int j = blockLocation.length-1; j >=0; j--){
             int [] i = blockLocation[j];
             // out of the box or occupied by placed block
+            if (i[0] < 3){continue;}//this, and with set block(), i don't really know a better way to do this
             if (i[0] - 2 >= grid.length || grid[i[0] -2][i[1]] != null) {
-                //lose condition
-                if (!blockType.equals("line") && i[0] <= 4 && findFullRow() == -1){
-                    gameOver = true;
-                }else if (i[0] <= 3 && findFullRow() == -1){
-                    gameOver = true;
-                }
                 return true;
             }
         }
         return false;
     }
 
-    private static void newBlock(String block){//this function sets active block into the grid, completes any full lines, and creates the new block
-        //setting the active block into grid
-        if (blockLocation != null){//not needed initially when no block has ever existed
-            for (int[] i : blockLocation){
-                grid[i[0]-3][i[1]] = blockColor;
-                activeGrid[i[0]][i[1]] = null;
-            }
-        }
-
-        completeRows();
-
+    private static void newBlock(String block){//creates the new block
         switch (block) {
             case "line":
                 activeGrid[3][3] = Color.CYAN;
@@ -469,6 +529,30 @@ public class Tetris extends JFrame implements KeyListener{
 
     }
 
+    private static void addBlocksToQueue(){
+        List<String> strList = Arrays.asList(blockList);
+
+        // Shuffle the list
+        Collections.shuffle(strList);
+
+        // Convert back to array (optional)
+        blockList = strList.toArray(new String[0]);
+
+        queue.addAll(Arrays.asList(blockList));
+    }
+
+    private static void setBlock(){
+        //setting the active block into grid
+        if (blockLocation != null){//not needed initially when no block has ever existed
+            for (int[] i : blockLocation){
+                if (i[0] >= 3){//this is the best way i could come up with atm
+                    grid[i[0]-3][i[1]] = blockColor;
+                }
+                activeGrid[i[0]][i[1]] = null;
+            }
+        }
+    }
+
     private static void completeRows(){
         int fullRow = findFullRow();
         while (fullRow >= 0) {
@@ -499,11 +583,10 @@ public class Tetris extends JFrame implements KeyListener{
     }
 
     private static void moveRight(){//look at moveLeft for equivalent code with comments
-        stallFrame += 2;
+        stallFrame += 3;
         for (int[] i : blockLocation) {
             if (i[0] >= 3){
                 if (i[1] + 1 >= activeGrid[0].length || grid[i[0]-3][i[1]+1] != null){
-                    System.out.println("StopGoingRight");
                     return;
                 }
             }
@@ -521,16 +604,14 @@ public class Tetris extends JFrame implements KeyListener{
             activeGrid[i[0]][i[1]] = blockColor;
         }
 
-        //gamePanel.repaint();
     }
 
     private static void moveLeft(){
-        stallFrame += 2;
+        stallFrame += 3;
         // Check if movement to the left is possible
         for (int[] i : blockLocation) {
             if (i[0] >= 3){
                 if (i[1] - 1 < 0 || grid[i[0] - 3][i[1] - 1] != null) {
-                    System.out.println("StopGoingLeft");
                     return;
                 }
             }
@@ -633,6 +714,8 @@ public class Tetris extends JFrame implements KeyListener{
                         break;
                     }
                 }
+                if (i[0] < 3){continue;}//idk
+
                 if (grid[i[0] -3][i[1]] != null) {
                     isInPlacedBlock = true;
                 }
@@ -662,6 +745,7 @@ public class Tetris extends JFrame implements KeyListener{
         blockColor = null;
         blockType = null;
 
+        queuePanel.setVisible(true);
         cardLayout.show(mainPanel, "GAME");
         mainPanel.revalidate();
         mainPanel.repaint();
@@ -676,6 +760,13 @@ public class Tetris extends JFrame implements KeyListener{
             Tetris frame = new Tetris();
             initMenu(frame);
             frame.setVisible(true);
+
+            frame.addComponentListener(new ComponentAdapter() {
+                public void componentResized(ComponentEvent componentEvent) {
+                    frameW = frame.getWidth();
+                    queuePanel.setPreferredSize(new Dimension(frameW/3, 0));
+                }
+            });
             
             // Run game loop in a separate thread
             gameThread = new Thread(() -> run(gameSessionId));
@@ -685,7 +776,9 @@ public class Tetris extends JFrame implements KeyListener{
 
     private static void run(int sessionId){
         //gameplay loop
-        newBlock(queue[(int)(Math.random()*7)]); //Starting block
+        addBlocksToQueue();
+        newBlock(queue.get(0)); //Starting block
+        queue.remove(0);
         while (!gameOver && sessionId == gameSessionId && !Thread.currentThread().isInterrupted()) {
             long currentTime = System.currentTimeMillis();
             if (currentTime >= cycle + (1000 / frameRate)) {
@@ -700,7 +793,21 @@ public class Tetris extends JFrame implements KeyListener{
                         }
                         if(stallFrame + 30 <= framesElapsed){
                             stall = false;
-                            newBlock(queue[(int)(Math.random()*7)]);
+                            setBlock();
+                            completeRows();
+                            //lose condition
+                            for (int[] i : blockLocation){
+                                if (!blockType.equals("line") && i[0] <= 3){
+                                    gameOver = true;
+                                }else if (i[0] <= 2){
+                                    gameOver = true;
+                                }
+                            }
+                            newBlock(queue.get(0)); //Starting block
+                            queue.remove(0);
+                            if (queue.size() <= 6){
+                                addBlocksToQueue();
+                            }
                         }
                     }
                     int blockInterval;
